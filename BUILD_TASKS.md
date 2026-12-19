@@ -3,7 +3,7 @@
 ## Week 0 (now)
 - [ ] Jopa: join Nebius Builder Program (draft in CREDITS_REQUEST.md); wait up to 2 business days.
 - [ ] Jopa: get Tavily + Composio API keys.
-- [ ] Create public repo `portpulse` (MIT LICENSE, README, CLAUDE.md, .env.example).
+- [x] Create public repo `portpulse` (Dec 19).
 - [ ] Decide primary bonus: NVIDIA (Nemotron 3.5 Super VL) vs Tavily vs Composio.
 
 ## Week 1: skeleton

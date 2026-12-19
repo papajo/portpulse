@@ -12,7 +12,7 @@ PortPulse is a shipping-disruption early-warning agent for the Nebius AI Builder
 
 ## B. Discord message: additional credits (send after approval)
 
-Hi Nebius team, I'm entering the AI Builder Hackathon with PortPulse, a shipping-disruption early-warning agent. It calls Token Factory at runtime to turn news and weather into structured port and chokepoint events, then scores risk per shipment. The starter credits cover development; I'd like to ask for additional Token Factory and AI Cloud credits for a 90-day backtest over historical disruptions and an optional GPU-hosted classifier. Repo: MISSING (not created yet). Thanks!
+Hi Nebius team, I'm entering the AI Builder Hackathon with PortPulse, a shipping-disruption early-warning agent. It calls Token Factory at runtime to turn news and weather into structured port and chokepoint events, then scores risk per shipment. The starter credits cover development; I'd like to ask for additional Token Factory and AI Cloud credits for a 90-day backtest over historical disruptions and an optional GPU-hosted classifier. Repo: https://github.com/papajo/portpulse. Thanks!
 Jopa
 
 Open: credit amount to ask for (MISSING: Token Factory pricing not checked yet).
