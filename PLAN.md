@@ -11,14 +11,15 @@
 - Prizes: Grand $20k / 2nd $15k / 3rd $10k. Bonus: NVIDIA $5k, Tavily $5k credits, Composio Pro + $4k credits.
 
 ## Plan changes vs the whiteboard
-1. **One bonus prize max.** Rules: one overall prize + up to one bonus. Board targets Tavily + Composio + NVIDIA. Pick one primary bonus; still use the others.
-2. **NVIDIA bonus = Nemotron 3.5 Super VL.** Board planned a fine-tuned classifier on AI Cloud. That alone may not qualify. To aim for NVIDIA, use Nemotron 3.5 Super VL meaningfully (e.g. event extraction, or reading weather/port maps). Availability on Token Factory: not confirmed.
+1. **One bonus prize max.** Rules: one overall prize + up to one bonus. Board targets Tavily + Composio + NVIDIA. **Chosen Dec 20: NVIDIA.** Tavily and Composio are still used, not aimed at.
+2. **NVIDIA bonus = Nemotron 3.5 Super VL.** Board planned a fine-tuned classifier on AI Cloud. That alone may not qualify. Plan: Nemotron 3.5 Super VL is the event extractor (the runtime Token Factory call), and also reads images (weather/port maps) for the VL part.
+   - On Token Factory: yes (nebius.com/models/nvidia/Nemotron-3.5-Super-VL, read Dec 20). $0.30 / $0.90 per 1M input/output tokens, 1M context, text + image + video in, JSON output and tool calling listed. API model id `nvidia/Nemotron-3.5-Super-VL` (Nebius Nemotron inference page code example, read Dec 21).
 3. **Credits** are not a separate application: Builder Program signup, then Discord for extra.
 
 ## Stack (default, change if you prefer)
 - Python 3.12, uv, FastAPI, Pydantic, SQLite.
 - Dashboard: Next.js + MapLibre on Vercel.
-- LLM: Token Factory (OpenAI-compatible client; base URL: confirm in docs).
+- LLM: Nemotron 3.5 Super VL on Token Factory (OpenAI-compatible client, base URL `https://api.tokenfactory.nebius.com/v1/`, key in `NEBIUS_API_KEY`, model `nvidia/Nemotron-3.5-Super-VL`).
 
 ## Milestones (board)
 - Dec 18-Jan 21: setup, credits, routes + Tavily signals, extraction + risk score.

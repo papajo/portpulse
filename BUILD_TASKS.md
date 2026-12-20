@@ -4,7 +4,7 @@
 - [ ] Jopa: join Nebius Builder Program (draft in CREDITS_REQUEST.md); wait up to 2 business days.
 - [ ] Jopa: get Tavily + Composio API keys.
 - [x] Create public repo `portpulse` (Dec 19).
-- [ ] Decide primary bonus: NVIDIA (Nemotron 3.5 Super VL) vs Tavily vs Composio.
+- [x] Decide primary bonus: NVIDIA (Nemotron 3.5 Super VL), chosen Dec 20. Confirmed on Token Factory.
 
 ## Week 1: skeleton
 - [x] Data model: Shipment, RouteLeg, Signal, Event, RiskScore (Pydantic).
@@ -15,7 +15,8 @@
 ## Week 2: signals + extraction
 - [x] Tavily client: one news query per place (deduped across shipments), cached in SQLite. `portpulse news <csv>`. Not yet run against the live API (needs key).
 - [ ] NOAA weather fetch (optional).
-- [ ] Token Factory client; prompt + JSON schema for events; validate with Pydantic; retry on bad JSON.
+- [ ] Token Factory client with Nemotron 3.5 Super VL (`nvidia/Nemotron-3.5-Super-VL`); prompt + JSON schema for events; validate with Pydantic; retry on bad JSON.
+- [ ] Nemotron VL: read one image signal per place (e.g. weather map) into events.
 - [ ] Eval set: 30 hand-labeled articles -> expected events.
 
 ## Week 3: scoring

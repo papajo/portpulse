@@ -22,7 +22,7 @@ Shipments (CSV/form) -> Route Expander -> Signal Agent -> Event Extractor -> Ris
 5. **Mitigation Agent**: suggests reroute, buffer or early gate-in; sends via Composio (Slack, Gmail, Sheets, Calendar).
 
 ## Nebius products used
-- **Token Factory**: runtime inference call for event extraction (required by rules).
+- **Token Factory**: runtime inference call for event extraction (required by rules), using NVIDIA Nemotron 3.5 Super VL (text + images).
 - **AI Cloud** (optional): GPU-hosted classifier.
 
 ## Setup

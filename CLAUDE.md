@@ -1,7 +1,7 @@
 # CLAUDE.md: PortPulse
 
 ## Stack
-Python 3.12, uv, FastAPI, Pydantic, SQLite. Dashboard: Next.js + MapLibre (web/). LLM: Nebius Token Factory. Search: Tavily. Actions: Composio.
+Python 3.12, uv, FastAPI, Pydantic, SQLite. Dashboard: Next.js + MapLibre (web/). LLM: NVIDIA Nemotron 3.5 Super VL on Nebius Token Factory (model `nvidia/Nemotron-3.5-Super-VL`, base URL `https://api.tokenfactory.nebius.com/v1/`). Search: Tavily. Actions: Composio.
 
 ## Commands
 - `uv sync`: install
