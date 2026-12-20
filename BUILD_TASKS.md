@@ -7,13 +7,13 @@
 - [ ] Decide primary bonus: NVIDIA (Nemotron 3.5 Super VL) vs Tavily vs Composio.
 
 ## Week 1: skeleton
-- [ ] Data model: Shipment, RouteLeg, Signal, Event, RiskScore (Pydantic).
-- [ ] `data/sample_shipments.csv` (10 shipments, real lanes: e.g. Shanghai-Rotterdam via Suez, LA-Yokohama).
-- [ ] Route Expander: port + chokepoint table (Suez, Panama, Malacca, Hormuz, Bab el-Mandeb, Gibraltar) with ETA windows.
-- [ ] CLI `portpulse demo <csv>` printing legs.
+- [x] Data model: Shipment, RouteLeg, Signal, Event, RiskScore (Pydantic).
+- [x] `data/sample_shipments.csv` (10 shipments, real lanes: e.g. Shanghai-Rotterdam via Suez, LA-Yokohama).
+- [x] Route Expander: port + chokepoint table (Suez, Panama, Malacca, Hormuz, Bab el-Mandeb, Gibraltar) with ETA windows.
+- [x] CLI `portpulse demo <csv>` printing legs.
 
 ## Week 2: signals + extraction
-- [ ] Tavily client: query per place x window, cache results to SQLite.
+- [x] Tavily client: one news query per place (deduped across shipments), cached in SQLite. `portpulse news <csv>`. Not yet run against the live API (needs key).
 - [ ] NOAA weather fetch (optional).
 - [ ] Token Factory client; prompt + JSON schema for events; validate with Pydantic; retry on bad JSON.
 - [ ] Eval set: 30 hand-labeled articles -> expected events.

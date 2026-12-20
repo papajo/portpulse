@@ -33,6 +33,8 @@ cd portpulse
 cp .env.example .env   # NEBIUS_API_KEY, TAVILY_API_KEY, COMPOSIO_API_KEY
 uv sync
 uv run portpulse demo data/sample_shipments.csv
+uv run portpulse news data/sample_shipments.csv   # Tavily news per route place (needs TAVILY_API_KEY)
+uv run pytest
 uv run uvicorn portpulse.api:app --reload
 ```
 
