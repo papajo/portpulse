@@ -22,7 +22,7 @@ Shipments (CSV/form) -> Route Expander -> Signal Agent -> Event Extractor -> Ris
 5. **Mitigation Agent**: suggests reroute, buffer or early gate-in; sends via Composio (Slack, Gmail, Sheets, Calendar).
 
 ## Nebius products used
-- **Token Factory**: runtime inference call for event extraction (required by rules), using NVIDIA Nemotron 3.5 Super VL (text + images).
+- **Token Factory**: runtime inference call for event extraction (required by rules), using NVIDIA Nemotron 3.5 Super VL (text + images). Code: `src/portpulse/tokenfactory.py` (OpenAI-compatible `/v1/chat/completions`, JSON schema output) and `src/portpulse/extract.py` (prompt, validation, retry on bad JSON, image input). Every call is logged to `.cache/tokenfactory_calls.jsonl` (time, model, status, tokens; never the key or text); `portpulse calls` prints the totals.
 - **AI Cloud** (optional): GPU-hosted classifier.
 
 ## Setup
@@ -34,6 +34,10 @@ cp .env.example .env   # NEBIUS_API_KEY, TAVILY_API_KEY, COMPOSIO_API_KEY
 uv sync
 uv run portpulse demo data/sample_shipments.csv
 uv run portpulse news data/sample_shipments.csv   # Tavily news per route place (needs TAVILY_API_KEY)
+uv run portpulse extract data/sample_shipments.csv   # news -> events with Nemotron (needs NEBIUS_API_KEY too)
+uv run portpulse extract-image GIB weather_map.png --note "surface pressure map"   # image -> events
+uv run portpulse eval    # score the extractor on 30 fictional test articles (eval/)
+uv run portpulse calls   # how many Token Factory calls were made, tokens and cost
 uv run pytest
 # coming in week 3: uv run uvicorn portpulse.api:app --reload
 ```

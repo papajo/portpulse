@@ -15,9 +15,10 @@
 ## Week 2: signals + extraction
 - [x] Tavily client: one news query per place (deduped across shipments), cached in SQLite. `portpulse news <csv>`. Not yet run against the live API (needs key).
 - [ ] NOAA weather fetch (optional).
-- [ ] Token Factory client with Nemotron 3.5 Super VL (`nvidia/Nemotron-3.5-Super-VL`); prompt + JSON schema for events; validate with Pydantic; retry on bad JSON.
-- [ ] Nemotron VL: read one image signal per place (e.g. weather map) into events.
-- [ ] Eval set: 30 hand-labeled articles -> expected events.
+- [x] Token Factory client with Nemotron 3.5 Super VL (`nvidia/Nemotron-3.5-Super-VL`); prompt + JSON schema for events; validate with Pydantic; retry on bad JSON. `portpulse extract`. Tested with fake responses only (needs key).
+- [x] Nemotron VL: read one image signal per place (e.g. weather map) into events. `portpulse extract-image`. Fake-tested only.
+- [x] Eval set: 30 hand-written fictional articles -> expected events (`eval/articles.jsonl`, `portpulse eval`).
+- [ ] First live run: `portpulse eval` with a real key; check which `--response-format` the model accepts; record scores.
 
 ## Week 3: scoring
 - [ ] Overlap scorer (place match x time overlap x severity) -> 0-100 + source list.
@@ -27,4 +28,4 @@
 ## Week 4: MVP (Jan 22)
 - [ ] End-to-end run on sample CSV, ranked output with cited sources.
 - [ ] Mitigation agent v0: rule-based suggestions + LLM explanation.
-- [ ] Log every Token Factory call (proof of runtime use for judges).
+- [x] Log every Token Factory call (proof of runtime use for judges). Done in week 2: `.cache/tokenfactory_calls.jsonl`, `portpulse calls`.

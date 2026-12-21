@@ -1,4 +1,12 @@
-"""CLI: `portpulse demo <csv>` prints route legs; `portpulse news <csv>` fetches signals."""
+"""CLI.
+
+- `portpulse demo <csv>`: route legs and time windows
+- `portpulse news <csv>`: Tavily news per route place
+- `portpulse extract <csv>`: news -> disruption events with Nemotron on Token Factory
+- `portpulse extract-image <place> <image>`: one image (e.g. weather map) -> events
+- `portpulse eval`: score the extractor on the 30-article eval set
+- `portpulse calls`: summary of the Token Factory call log
+"""
 
 from __future__ import annotations
 
@@ -7,7 +15,13 @@ import os
 import sys
 from pathlib import Path
 
+from datetime import date
+
+from . import evaluate
+from .extract import EventExtractor, ExtractionError
 from .news import DEFAULT_CACHE, NewsError, SearchCache, TavilyNews, collect_signals
+from .places import get_place
+from .tokenfactory import DEFAULT_LOG, RESPONSE_FORMATS, CallLog, TokenFactory, TokenFactoryError, summarize_log
 from .routes import NoRouteError, expand
 from .shipments import load_csv
 
@@ -67,6 +81,98 @@ def cmd_news(args) -> int:
     return 0
 
 
+def _client(args) -> TokenFactory:
+    return TokenFactory(model=args.model, log=CallLog(args.log), response_format=args.response_format)
+
+
+def _print_events(events) -> None:
+    for ev in sorted(events, key=lambda e: (e.place_code, e.start)):
+        end = fmt(ev.end) if ev.end else "?"
+        print(f"  [{ev.severity}] {ev.place_code:<8} {ev.type.value:<10} {fmt(ev.start)} -> {end}  {ev.summary}")
+        print(f"      {ev.source_url}")
+
+
+def cmd_extract(args) -> int:
+    load_dotenv()
+    shipments = load_csv(args.csv)
+    legs = [leg for s in shipments for leg in expand(s)]
+    cache = SearchCache(args.cache)
+    news = TavilyNews(cache=cache, lookback_days=args.days, max_results=args.max_results)
+    client = _client(args)
+    try:
+        signals = collect_signals(legs, news)
+        events, errors = EventExtractor(client).from_signals(signals)
+    except (NewsError, TokenFactoryError) as e:
+        print(f"extract step stopped: {e}", file=sys.stderr)
+        return 2
+    finally:
+        cache.close()
+    print(f"{len(events)} event(s) from {sum(len(v) for v in signals.values())} article(s)")
+    _print_events(events)
+    for err in errors:
+        print(f"  ! {err}", file=sys.stderr)
+    print(f"\nToken Factory calls this run: {client.calls} (logged to {args.log})")
+    return 0
+
+
+def cmd_extract_image(args) -> int:
+    load_dotenv()
+    client = _client(args)
+    try:
+        place = get_place(args.place)
+        source = args.source or (args.image if str(args.image).startswith("https://") else f"file:{args.image}")
+        events = EventExtractor(client).from_image(place, args.image, source, observed=args.observed, note=args.note)
+    except (KeyError, ValueError, OSError, ExtractionError, TokenFactoryError) as e:
+        print(f"image step stopped: {e}", file=sys.stderr)
+        return 2
+    print(f"{len(events)} event(s) from image for {place.code}")
+    _print_events(events)
+    print(f"\nToken Factory calls this run: {client.calls} (logged to {args.log})")
+    return 0
+
+
+def cmd_eval(args) -> int:
+    load_dotenv()
+    articles = evaluate.load_set(args.set)
+    if args.predictions:
+        preds = evaluate.load_predictions(args.predictions)
+    else:
+        client = _client(args)
+        ex = EventExtractor(client, today=date.fromisoformat(args.today))
+        preds = {}
+        for art in articles:
+            try:
+                preds[art.id] = ex.from_signal(art.signal())
+            except ExtractionError as e:
+                print(f"  ! {art.id}: {e}", file=sys.stderr)
+                preds[art.id] = []
+            except TokenFactoryError as e:
+                print(f"eval stopped: {e}", file=sys.stderr)
+                return 2
+        evaluate.save_predictions(args.out, preds)
+        print(f"predictions saved to {args.out}; Token Factory calls: {client.calls}, JSON retries: {ex.retries}")
+    result = evaluate.score(articles, preds)
+    for k, v in result.items():
+        if k != "per_article":
+            print(f"{k:>26}: {v}")
+    misses = [r["id"] for r in result["per_article"] if r["fp"] or r["fn"]]
+    print(f"{'articles with a miss':>26}: {', '.join(misses) or 'none'}")
+    return 0
+
+
+def cmd_calls(args) -> int:
+    s = summarize_log(CallLog(args.log).read())
+    for k, v in s.items():
+        print(f"{k:>18}: {v}")
+    return 0
+
+
+def _tf_args(p) -> None:
+    p.add_argument("--model", default=None, help="Token Factory model id (default nvidia/Nemotron-3.5-Super-VL)")
+    p.add_argument("--log", default=str(DEFAULT_LOG), help="JSONL call log")
+    p.add_argument("--response-format", default="schema", choices=RESPONSE_FORMATS)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="portpulse")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -79,6 +185,31 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--max-results", type=int, default=5)
     n.add_argument("--cache", default=str(DEFAULT_CACHE))
     n.set_defaults(func=cmd_news)
+    x = sub.add_parser("extract", help="news -> events with Nemotron (needs TAVILY_API_KEY + NEBIUS_API_KEY)")
+    x.add_argument("csv")
+    x.add_argument("--days", type=int, default=7)
+    x.add_argument("--max-results", type=int, default=5)
+    x.add_argument("--cache", default=str(DEFAULT_CACHE))
+    _tf_args(x)
+    x.set_defaults(func=cmd_extract)
+    im = sub.add_parser("extract-image", help="one image (weather/port map) -> events (needs NEBIUS_API_KEY)")
+    im.add_argument("place", help="place code, e.g. SUEZ")
+    im.add_argument("image", help="local image file or https URL")
+    im.add_argument("--source", default=None, help="source URL to keep with the events")
+    im.add_argument("--observed", default=None, help="time the image shows (ISO 8601)")
+    im.add_argument("--note", default="", help="what the image is, e.g. 'NOAA surface pressure map'")
+    _tf_args(im)
+    im.set_defaults(func=cmd_extract_image)
+    ev = sub.add_parser("eval", help="score the extractor on eval/articles.jsonl")
+    ev.add_argument("--set", default=str(evaluate.DEFAULT_SET))
+    ev.add_argument("--predictions", default=None, help="score a saved predictions file (no API calls)")
+    ev.add_argument("--out", default="eval/out/predictions.jsonl")
+    ev.add_argument("--today", default="2027-01-15", help="'today' given to the model (eval articles are Jan 2027)")
+    _tf_args(ev)
+    ev.set_defaults(func=cmd_eval)
+    c = sub.add_parser("calls", help="summary of logged Token Factory calls")
+    c.add_argument("--log", default=str(DEFAULT_LOG))
+    c.set_defaults(func=cmd_calls)
     args = ap.parse_args(argv)
     return args.func(args)
 
