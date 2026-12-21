@@ -35,7 +35,7 @@ uv sync
 uv run portpulse demo data/sample_shipments.csv
 uv run portpulse news data/sample_shipments.csv   # Tavily news per route place (needs TAVILY_API_KEY)
 uv run pytest
-uv run uvicorn portpulse.api:app --reload
+# coming in week 3: uv run uvicorn portpulse.api:app --reload
 ```
 
 ## Try it
