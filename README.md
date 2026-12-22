@@ -38,9 +38,23 @@ uv run portpulse extract data/sample_shipments.csv   # news -> events with Nemot
 uv run portpulse extract-image GIB weather_map.png --note "surface pressure map"   # image -> events
 uv run portpulse eval    # score the extractor on 30 fictional test articles (eval/)
 uv run portpulse calls   # how many Token Factory calls were made, tokens and cost
+uv run portpulse score data/sample_shipments.csv --events data/sample_events.jsonl   # risk 0-100 per shipment, with sources
 uv run pytest
-# coming in week 3: uv run uvicorn portpulse.api:app --reload
 ```
+
+## API
+
+```bash
+uv run portpulse load data/sample_shipments.csv --events data/sample_events.jsonl   # fictional demo events
+uv run uvicorn portpulse.api:app --reload    # docs at http://127.0.0.1:8000/docs
+curl -s http://127.0.0.1:8000/risks?level=high
+```
+
+- `POST /shipments`: add shipments (JSON list, same fields as the CSV).
+- `POST /events`: add disruption events (normally saved by `portpulse extract`).
+- `GET /risks`: every shipment's score, highest first, with reasons and source links (`min_score`, `level` filters). `GET /risks/{id}` for one.
+
+How a score is made (`src/portpulse/risk.py`): for each place on the route, hit = time overlap with the ship's window there (1.0 full, 0.6 a short touch, down to 0 for a miss of 2+ days) x severity/5. Several articles on one disruption count once; separate disruptions combine as 100 x (1 - product of (1 - hit)). Levels: 70+ high, 40+ medium, 1+ low.
 
 ## Try it
 Hosted demo: MISSING

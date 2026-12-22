@@ -93,10 +93,38 @@ class Event(BaseModel):
     source_url: str
 
 
+class RiskLevel(str, Enum):
+    NONE = "none"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class RiskHit(BaseModel):
+    """One disruption touching one place on a shipment's route."""
+
+    place_code: str
+    place_name: str
+    role: LegRole
+    event_type: EventType
+    severity: int = Field(ge=1, le=5)
+    time_factor: float = Field(ge=0, le=1)
+    value: float = Field(ge=0, le=1)  # time_factor x severity / 5
+    summary: str
+    event_start: datetime
+    event_end: datetime
+    window_start: datetime
+    window_end: datetime
+    source_urls: list[str] = Field(default_factory=list)
+
+
 class RiskScore(BaseModel):
-    """Deterministic overlap score (week 3)."""
+    """Deterministic overlap score (risk.py)."""
 
     shipment_id: str
     score: int = Field(ge=0, le=100)
+    level: RiskLevel = RiskLevel.NONE
     reasons: list[str] = Field(default_factory=list)
     source_urls: list[str] = Field(default_factory=list)
+    hits: list[RiskHit] = Field(default_factory=list)
+    route: list[str] = Field(default_factory=list)  # place codes in order

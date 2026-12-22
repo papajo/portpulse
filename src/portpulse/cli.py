@@ -6,6 +6,8 @@
 - `portpulse extract-image <place> <image>`: one image (e.g. weather map) -> events
 - `portpulse eval`: score the extractor on the 30-article eval set
 - `portpulse calls`: summary of the Token Factory call log
+- `portpulse score <csv>`: risk score 0-100 per shipment from stored (or given) events
+- `portpulse load <csv>`: put shipments (and optional events) in the API's database
 """
 
 from __future__ import annotations
@@ -22,7 +24,9 @@ from .extract import EventExtractor, ExtractionError
 from .news import DEFAULT_CACHE, NewsError, SearchCache, TavilyNews, collect_signals
 from .places import get_place
 from .tokenfactory import DEFAULT_LOG, RESPONSE_FORMATS, CallLog, TokenFactory, TokenFactoryError, summarize_log
+from .risk import score_all
 from .routes import NoRouteError, expand
+from .store import DEFAULT_DB, Store, load_events_jsonl
 from .shipments import load_csv
 
 
@@ -109,6 +113,9 @@ def cmd_extract(args) -> int:
         cache.close()
     print(f"{len(events)} event(s) from {sum(len(v) for v in signals.values())} article(s)")
     _print_events(events)
+    if not args.no_save:
+        new = Store(args.db).put_events(events)
+        print(f"saved {new} new event(s) to {args.db} (used by `portpulse score` and the API)")
     for err in errors:
         print(f"  ! {err}", file=sys.stderr)
     print(f"\nToken Factory calls this run: {client.calls} (logged to {args.log})")
@@ -160,6 +167,42 @@ def cmd_eval(args) -> int:
     return 0
 
 
+def cmd_score(args) -> int:
+    shipments = load_csv(args.csv)
+    try:
+        events = load_events_jsonl(args.events) if args.events else Store(args.db).events()
+    except (OSError, ValueError) as e:
+        print(f"score step stopped: {e}", file=sys.stderr)
+        return 2
+    scores, errors = score_all(shipments, events)
+    print(f"{len(shipments)} shipment(s), {len(events)} event(s)")
+    for r in scores:
+        print(f"\n{r.shipment_id}  {r.score:>3}/100  {r.level.value:<6}  {' > '.join(r.route)}")
+        for h, reason in zip(r.hits, r.reasons):
+            print(f"  +{h.value:.2f}  {reason}")
+            for u in h.source_urls:
+                print(f"         {u}")
+    for e in errors:
+        print(f"  ! {e}", file=sys.stderr)
+    return 0
+
+
+def cmd_load(args) -> int:
+    store = Store(args.db)
+    try:
+        shipments = load_csv(args.csv)
+        for s in shipments:
+            expand(s)
+        events = load_events_jsonl(args.events) if args.events else []
+    except (OSError, ValueError, KeyError) as e:
+        print(f"load stopped: {e}", file=sys.stderr)
+        return 2
+    print(f"stored {store.put_shipments(shipments)} shipment(s) in {args.db}")
+    if args.events:
+        print(f"stored {store.put_events(events)} new event(s) of {len(events)}")
+    return 0
+
+
 def cmd_calls(args) -> int:
     s = summarize_log(CallLog(args.log).read())
     for k, v in s.items():
@@ -190,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--days", type=int, default=7)
     x.add_argument("--max-results", type=int, default=5)
     x.add_argument("--cache", default=str(DEFAULT_CACHE))
+    x.add_argument("--db", default=os.environ.get("PORTPULSE_DB", str(DEFAULT_DB)), help="where extracted events are saved")
+    x.add_argument("--no-save", action="store_true", help="print events only")
     _tf_args(x)
     x.set_defaults(func=cmd_extract)
     im = sub.add_parser("extract-image", help="one image (weather/port map) -> events (needs NEBIUS_API_KEY)")
@@ -207,6 +252,16 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--today", default="2027-01-15", help="'today' given to the model (eval articles are Jan 2027)")
     _tf_args(ev)
     ev.set_defaults(func=cmd_eval)
+    sc = sub.add_parser("score", help="risk score 0-100 per shipment, with sources (no API calls)")
+    sc.add_argument("csv")
+    sc.add_argument("--events", default=None, help="events JSONL file (default: events saved by `extract`)")
+    sc.add_argument("--db", default=os.environ.get("PORTPULSE_DB", str(DEFAULT_DB)))
+    sc.set_defaults(func=cmd_score)
+    ld = sub.add_parser("load", help="store shipments (and events) for the API")
+    ld.add_argument("csv")
+    ld.add_argument("--events", default=None, help="events JSONL file to store too")
+    ld.add_argument("--db", default=os.environ.get("PORTPULSE_DB", str(DEFAULT_DB)))
+    ld.set_defaults(func=cmd_load)
     c = sub.add_parser("calls", help="summary of logged Token Factory calls")
     c.add_argument("--log", default=str(DEFAULT_LOG))
     c.set_defaults(func=cmd_calls)

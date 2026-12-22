@@ -21,9 +21,9 @@
 - [ ] First live run: `portpulse eval` with a real key; check which `--response-format` the model accepts; record scores.
 
 ## Week 3: scoring
-- [ ] Overlap scorer (place match x time overlap x severity) -> 0-100 + source list.
-- [ ] Unit tests on scorer.
-- [ ] FastAPI: POST /shipments, GET /risks.
+- [x] Overlap scorer (place match x time overlap x severity) -> 0-100 + source list. `src/portpulse/risk.py`, `portpulse score`. Same disruption from several articles counts once (all links kept); different disruptions combine by noisy-OR; near misses within 2 days count partly.
+- [x] Unit tests on scorer (`tests/test_risk.py`), with fictional events in `data/sample_events.jsonl`.
+- [x] FastAPI: POST /shipments, GET /risks (+ GET /risks/{id}, POST/GET /events, GET/DELETE /shipments, /health). SQLite store shared with the CLI (`portpulse load`); `extract` now saves events there. Tested with TestClient only.
 
 ## Week 4: MVP (Jan 22)
 - [ ] End-to-end run on sample CSV, ranked output with cited sources.
