@@ -8,6 +8,7 @@
 - `portpulse calls`: summary of the Token Factory call log
 - `portpulse score <csv>`: risk score 0-100 per shipment from stored (or given) events
 - `portpulse load <csv>`: put shipments (and optional events) in the API's database
+- `portpulse run <csv>`: end to end: events -> ranked risk, suggested fixes, explanation, sources
 """
 
 from __future__ import annotations
@@ -19,7 +20,11 @@ from pathlib import Path
 
 from datetime import date
 
+import json
+
 from . import evaluate
+from .explain import Explainer
+from .pipeline import run as run_pipeline
 from .extract import EventExtractor, ExtractionError
 from .news import DEFAULT_CACHE, NewsError, SearchCache, TavilyNews, collect_signals
 from .places import get_place
@@ -203,6 +208,80 @@ def cmd_load(args) -> int:
     return 0
 
 
+def _live_events(args, shipments) -> list:
+    legs = [leg for s in shipments for leg in expand(s)]
+    cache = SearchCache(args.cache)
+    news = TavilyNews(cache=cache, lookback_days=args.days, max_results=args.max_results)
+    client = _client(args)
+    try:
+        signals = collect_signals(legs, news)
+        events, errors = EventExtractor(client).from_signals(signals)
+    finally:
+        cache.close()
+    for err in errors:
+        print(f"  ! {err}", file=sys.stderr)
+    Store(args.db).put_events(events)
+    print(f"live: {len(events)} event(s) from {sum(len(v) for v in signals.values())} article(s), "
+          f"{news.calls} Tavily + {client.calls} Token Factory call(s)")
+    return events
+
+
+def print_plan(rank: int, p) -> None:
+    print(f"\n#{rank} {p.shipment_id}  {p.score:>3}/100  {p.level.value:<6}  {' > '.join(p.route)}")
+    cite = {u: i for i, u in enumerate(p.source_urls, 1)}
+    print("  why:")
+    for reason in p.reasons:
+        print(f"    - {reason}")
+    print("  fixes:")
+    for i, s in enumerate(p.suggestions, 1):
+        refs = "".join(f"[{cite[u]}]" for u in s.source_urls if u in cite)
+        print(f"    {i}. [{s.kind.value}] {s.title} {refs}\n       {s.detail}")
+    src = "Nemotron on Token Factory" if p.explanation_source == "model" else "rules"
+    print(f"  in short ({src}): {p.explanation}")
+    print("  sources:")
+    for u, i in cite.items():
+        print(f"    [{i}] {u}")
+
+
+def cmd_run(args) -> int:
+    load_dotenv()
+    try:
+        shipments = load_csv(args.csv)
+        if args.events:
+            events = load_events_jsonl(args.events)
+        elif args.live:
+            events = _live_events(args, shipments)
+        else:
+            events = Store(args.db).events()
+    except (OSError, ValueError, KeyError, NewsError, TokenFactoryError) as e:
+        print(f"run stopped: {e}", file=sys.stderr)
+        return 2
+    explainer = None
+    if not args.no_llm and os.environ.get("NEBIUS_API_KEY"):
+        explainer = Explainer(_client(args))
+    result = run_pipeline(shipments, events, explainer=explainer, min_score=args.min_score)
+    plans = result.plans
+    print(f"{len(shipments)} shipment(s), {len(events)} event(s), {len(plans)} at risk "
+          f"(score {args.min_score}+), highest first")
+    for rank, p in enumerate(plans, 1):
+        print_plan(rank, p)
+    if result.quiet:
+        print(f"\nunder score {args.min_score}, no action needed: {', '.join(result.quiet)}")
+    if explainer is None:
+        why = "--no-llm" if args.no_llm else "no NEBIUS_API_KEY"
+        print(f"\nexplanations: rules text ({why})")
+    else:
+        print(f"\nexplanations: Nemotron, {explainer.client.calls if explainer.client else 0} Token Factory "
+              f"call(s) (logged to {args.log})")
+    if args.json:
+        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.json).write_text(json.dumps([p.model_dump(mode="json") for p in plans], indent=2))
+        print(f"plans written to {args.json}")
+    for e in result.errors:
+        print(f"  ! {e}", file=sys.stderr)
+    return 0
+
+
 def cmd_calls(args) -> int:
     s = summarize_log(CallLog(args.log).read())
     for k, v in s.items():
@@ -262,6 +341,19 @@ def main(argv: list[str] | None = None) -> int:
     ld.add_argument("--events", default=None, help="events JSONL file to store too")
     ld.add_argument("--db", default=os.environ.get("PORTPULSE_DB", str(DEFAULT_DB)))
     ld.set_defaults(func=cmd_load)
+    r = sub.add_parser("run", help="end to end: ranked risk, suggested fixes, explanation, sources")
+    r.add_argument("csv")
+    r.add_argument("--events", default=None, help="events JSONL file (default: events saved by `extract`)")
+    r.add_argument("--live", action="store_true", help="fetch news and extract events now (needs both keys)")
+    r.add_argument("--no-llm", action="store_true", help="rules text only, no Token Factory call")
+    r.add_argument("--min-score", type=int, default=1, help="only shipments with this score or more")
+    r.add_argument("--json", default=None, help="also write the plans to this JSON file")
+    r.add_argument("--days", type=int, default=7)
+    r.add_argument("--max-results", type=int, default=5)
+    r.add_argument("--cache", default=str(DEFAULT_CACHE))
+    r.add_argument("--db", default=os.environ.get("PORTPULSE_DB", str(DEFAULT_DB)))
+    _tf_args(r)
+    r.set_defaults(func=cmd_run)
     c = sub.add_parser("calls", help="summary of logged Token Factory calls")
     c.add_argument("--log", default=str(DEFAULT_LOG))
     c.set_defaults(func=cmd_calls)

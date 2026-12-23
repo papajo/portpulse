@@ -26,6 +26,7 @@
 - [x] FastAPI: POST /shipments, GET /risks (+ GET /risks/{id}, POST/GET /events, GET/DELETE /shipments, /health). SQLite store shared with the CLI (`portpulse load`); `extract` now saves events there. Tested with TestClient only.
 
 ## Week 4: MVP (Jan 22)
-- [ ] End-to-end run on sample CSV, ranked output with cited sources.
-- [ ] Mitigation agent v0: rule-based suggestions + LLM explanation.
+- [ ] First live run: `portpulse run data/sample_shipments.csv --live` with real keys.
+- [x] End-to-end run on sample CSV, ranked output with cited sources. `portpulse run` (`--events` file, saved events, or `--live` news + extract), `--json` report; API `GET /plans`, `GET /plans/{id}`.
+- [x] Mitigation agent v0: rule-based suggestions + LLM explanation. `src/portpulse/mitigate.py` (reroute around hit chokepoints with re-score and extra days, buffer days, early gate-in, watch) and `src/portpulse/explain.py` (Nemotron writes 2-3 plain sentences from the plan's facts; rules text with no key). Explanation fake-tested only (needs key).
 - [x] Log every Token Factory call (proof of runtime use for judges). Done in week 2: `.cache/tokenfactory_calls.jsonl`, `portpulse calls`.

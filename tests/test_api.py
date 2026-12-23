@@ -115,3 +115,20 @@ def test_import_does_not_create_default_db(tmp_path, monkeypatch):
 
     importlib.reload(api)
     assert not (tmp_path / ".cache").exists()
+
+
+def test_plans_ranked_with_fixes(loaded):
+    plans = loaded.get("/plans").json()
+    assert [p["shipment_id"] for p in plans][:2] == ["SHP-001", "SHP-006"]
+    assert len(plans) == 8
+    top = plans[0]
+    assert top["suggestions"][0]["kind"] == "reroute" and top["explanation_source"] == "rules"
+    assert "https://example.com/fictional/red-sea-attacks" in top["source_urls"]
+    assert len(loaded.get("/plans?min_score=70").json()) == 3
+
+
+def test_one_plan_and_missing(loaded):
+    p = loaded.get("/plans/SHP-009").json()
+    assert p["suggestions"][0]["kind"] == "buffer"
+    assert loaded.get("/plans/NOPE").status_code == 404
+    assert loaded.get("/plans/SHP-005").json()["suggestions"] == []

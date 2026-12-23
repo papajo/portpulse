@@ -10,10 +10,14 @@ Docs: http://127.0.0.1:8000/docs
 - GET  /events         list events
 - GET  /risks          risk score for every shipment, highest first (min_score, level filters)
 - GET  /risks/{id}     one shipment's score with hits and source links
+- GET  /plans          suggested fixes for every at-risk shipment, highest risk first
+- GET  /plans/{id}     one shipment's score, fixes and sources
 - GET  /health
 
 Scores are computed on request from stored shipments and events, by the
-deterministic scorer in risk.py. The API makes no LLM or Tavily calls.
+deterministic scorer in risk.py; fixes by the rules in mitigate.py. The API
+makes no LLM or Tavily calls, so plan explanations here are the rules text
+(`portpulse run` adds the Nemotron explanation).
 """
 
 from __future__ import annotations
@@ -25,7 +29,9 @@ from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from . import __version__
-from .models import Event, RiskLevel, RiskScore, Shipment
+from .mitigate import plan
+from .models import Event, MitigationPlan, RiskLevel, RiskScore, Shipment
+from .pipeline import run
 from .places import PLACES
 from .risk import score_all, score_shipment
 from .routes import NoRouteError, expand
@@ -104,6 +110,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if s is None:
             raise HTTPException(status_code=404, detail=f"no shipment {shipment_id}")
         return score_shipment(s, store.events())
+
+    @app.get("/plans", response_model=list[MitigationPlan])
+    def plans(min_score: int = Query(1, ge=0, le=100)) -> list[MitigationPlan]:
+        return run(store.shipments(), store.events(), min_score=min_score).plans
+
+    @app.get("/plans/{shipment_id}", response_model=MitigationPlan)
+    def one_plan(shipment_id: str) -> MitigationPlan:
+        s = store.get_shipment(shipment_id)
+        if s is None:
+            raise HTTPException(status_code=404, detail=f"no shipment {shipment_id}")
+        events = store.events()
+        return plan(s, score_shipment(s, events), events)
 
     return app
 

@@ -128,3 +128,39 @@ class RiskScore(BaseModel):
     source_urls: list[str] = Field(default_factory=list)
     hits: list[RiskHit] = Field(default_factory=list)
     route: list[str] = Field(default_factory=list)  # place codes in order
+
+
+class SuggestionKind(str, Enum):
+    REROUTE = "reroute"  # sail around a hit chokepoint
+    BUFFER = "buffer"  # plan extra days, tell the people waiting
+    EARLY_GATE_IN = "early_gate_in"  # get cargo to the origin terminal before the event starts
+    MONITOR = "monitor"  # small risk: watch, no action yet
+
+
+class Suggestion(BaseModel):
+    """One rule-based fix for a risky shipment (mitigate.py). No LLM involved."""
+
+    kind: SuggestionKind
+    title: str
+    detail: str
+    place_codes: list[str] = Field(default_factory=list)  # places the fix is about
+    extra_days: float | None = None  # expected delay, or days a reroute adds
+    new_route: list[str] | None = None  # reroute only
+    new_eta: datetime | None = None  # reroute only
+    new_score: int | None = Field(default=None, ge=0, le=100)  # reroute only: risk on the new route
+    risk_cut: int = 0  # points the fix takes off the score (reroute only; 0 if unknown)
+    source_urls: list[str] = Field(default_factory=list)
+
+
+class MitigationPlan(BaseModel):
+    """Risk score + suggested fixes + a short plain-language explanation."""
+
+    shipment_id: str
+    score: int = Field(ge=0, le=100)
+    level: RiskLevel
+    route: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    suggestions: list[Suggestion] = Field(default_factory=list)
+    explanation: str = ""
+    explanation_source: str = "rules"  # "model" (Nemotron on Token Factory) or "rules"
+    source_urls: list[str] = Field(default_factory=list)

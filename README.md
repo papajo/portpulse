@@ -19,10 +19,10 @@ Shipments (CSV/form) -> Route Expander -> Signal Agent -> Event Extractor -> Ris
 2. **Signal Agent**: Tavily search (+ NOAA weather) per place and window.
 3. **Event Extractor**: Nebius Token Factory LLM turns articles into JSON events (type, place, start/end, severity, source URL).
 4. **Risk Scorer**: deterministic code checks event/window overlap, scores 0-100, keeps sources.
-5. **Mitigation Agent**: suggests reroute, buffer or early gate-in; sends via Composio (Slack, Gmail, Sheets, Calendar).
+5. **Mitigation Agent**: rule-based fixes (reroute around a hit chokepoint, buffer days, early gate-in, watch), each with risk/days cost and sources; Nemotron explains the plan in plain words. Sending via Composio (Slack, Gmail, Sheets, Calendar) comes later.
 
 ## Nebius products used
-- **Token Factory**: runtime inference call for event extraction (required by rules), using NVIDIA Nemotron 3.5 Super VL (text + images). Code: `src/portpulse/tokenfactory.py` (OpenAI-compatible `/v1/chat/completions`, JSON schema output) and `src/portpulse/extract.py` (prompt, validation, retry on bad JSON, image input). Every call is logged to `.cache/tokenfactory_calls.jsonl` (time, model, status, tokens; never the key or text); `portpulse calls` prints the totals.
+- **Token Factory**: runtime inference calls (required by rules), using NVIDIA Nemotron 3.5 Super VL: event extraction from articles and images, and a short plain-language explanation of each risky shipment's plan (`src/portpulse/explain.py`). Code: `src/portpulse/tokenfactory.py` (OpenAI-compatible `/v1/chat/completions`, JSON schema output) and `src/portpulse/extract.py` (prompt, validation, retry on bad JSON, image input). Every call is logged to `.cache/tokenfactory_calls.jsonl` (time, model, status, tokens; never the key or text); `portpulse calls` prints the totals.
 - **AI Cloud** (optional): GPU-hosted classifier.
 
 ## Setup
@@ -39,6 +39,8 @@ uv run portpulse extract-image GIB weather_map.png --note "surface pressure map"
 uv run portpulse eval    # score the extractor on 30 fictional test articles (eval/)
 uv run portpulse calls   # how many Token Factory calls were made, tokens and cost
 uv run portpulse score data/sample_shipments.csv --events data/sample_events.jsonl   # risk 0-100 per shipment, with sources
+uv run portpulse run data/sample_shipments.csv --events data/sample_events.jsonl     # end to end: ranked risk + fixes + sources
+uv run portpulse run data/sample_shipments.csv --live   # same, from live news (needs NEBIUS_API_KEY + TAVILY_API_KEY)
 uv run pytest
 ```
 
@@ -53,8 +55,15 @@ curl -s http://127.0.0.1:8000/risks?level=high
 - `POST /shipments`: add shipments (JSON list, same fields as the CSV).
 - `POST /events`: add disruption events (normally saved by `portpulse extract`).
 - `GET /risks`: every shipment's score, highest first, with reasons and source links (`min_score`, `level` filters). `GET /risks/{id}` for one.
+- `GET /plans`: suggested fixes for every at-risk shipment, highest risk first (`min_score`, default 1). `GET /plans/{id}` for one. Rules text only (the API makes no model calls).
 
 How a score is made (`src/portpulse/risk.py`): for each place on the route, hit = time overlap with the ship's window there (1.0 full, 0.6 a short touch, down to 0 for a miss of 2+ days) x severity/5. Several articles on one disruption count once; separate disruptions combine as 100 x (1 - product of (1 - hit)). Levels: 70+ high, 40+ medium, 1+ low.
+
+How fixes are made (`src/portpulse/mitigate.py`), strongest hit first:
+- Chokepoint on the route hit 0.5+: try a route around it, re-score it with the same events at the same speed, and offer it if risk drops 10+ points and the way is at most 2x as long. Example on the sample data: Shanghai -> Rotterdam via the Cape, risk 100 -> 24, about +13.5 days.
+- Origin port: if the event starts after the cargo window opens, gate in 12 hours before it; otherwise plan a late departure.
+- Other places: plan buffer days (strike or closure: days left + 1; weather or congestion: severity x 0.5; half for a near miss) and tell the consignee.
+- Hits under 0.2: watch only.
 
 ## Try it
 Hosted demo: MISSING
