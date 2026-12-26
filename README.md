@@ -40,7 +40,7 @@ uv run portpulse eval    # score the extractor on 30 fictional test articles (ev
 uv run portpulse calls   # how many Token Factory calls were made, tokens and cost
 uv run portpulse score data/sample_shipments.csv --events data/sample_events.jsonl   # risk 0-100 per shipment, with sources
 uv run portpulse run data/sample_shipments.csv --events data/sample_events.jsonl     # end to end: ranked risk + fixes + sources
-uv run portpulse run data/sample_shipments.csv --live   # same, from live news (needs NEBIUS_API_KEY + TAVILY_API_KEY)
+uv run portpulse run data/sample_shipments.csv --live --shift-to-today   # same, from live news (needs NEBIUS_API_KEY + TAVILY_API_KEY); --shift-to-today moves the sample dates so ships sail tomorrow, --fresh forgets saved events
 uv run pytest
 ```
 

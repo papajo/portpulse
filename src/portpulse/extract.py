@@ -16,7 +16,8 @@ import json
 import mimetypes
 import re
 from collections.abc import Iterable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -48,7 +49,7 @@ def event_schema(place_codes: Iterable[str] | None = None) -> dict:
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": ["type", "place_code", "start", "end", "severity", "summary"],
+                    "required": ["type", "place_code", "start", "end", "severity", "summary", "port_ops_impact"],
                     "properties": {
                         "type": {"type": "string", "enum": [t.value for t in EventType]},
                         "place_code": {"type": "string", "enum": codes},
@@ -56,6 +57,8 @@ def event_schema(place_codes: Iterable[str] | None = None) -> dict:
                         "end": {"type": ["string", "null"], "description": "ISO 8601, or null if unknown"},
                         "severity": {"type": "integer", "minimum": 1, "maximum": 5},
                         "summary": {"type": "string", "description": "25 words or fewer"},
+                        "port_ops_impact": {"type": "boolean",
+                                            "description": "true only if it delays ships, cargo or terminals at that place"},
                     },
                 },
             }
@@ -71,6 +74,13 @@ Rules:
 - Only include disruptions that are happening now or are planned/forecast with a date.
 - Do NOT include: events that are over, history, opinion, rumors, talks with no action
   planned, or good news (new terminals, record volumes, fee discounts).
+- Old news: if the article describes events more than 30 days before Today, skip them,
+  even if it was published recently.
+- port_ops_impact: true only if the disruption delays ships, cargo handling, terminals or
+  the waterway at that place. false for road traffic, fishing or leisure boats, events
+  inland that do not touch the port, or a problem at a different port that only mentions
+  this place.
+- place_code is where the disruption happens, not where a ship is going.
 - place_code must be one of the codes listed. Match aliases (e.g. "Red Sea" or
   "Gulf of Aden" -> BAB, "Long Beach" -> USLAX). If no listed place is affected, skip it.
 - One event per place per disruption. An article can give zero, one or several events.
@@ -179,7 +189,9 @@ def parse_events(text: str, source_url: str, allowed: set[str] | None = None) ->
     for i, raw in enumerate(data["events"]):
         if not isinstance(raw, dict):
             raise ValueError(f"events[{i}] is not an object")
-        item = {k: v for k, v in raw.items() if k != "source_url"}
+        item = {k: v for k, v in raw.items() if k not in ("source_url", "port_ops_impact")}
+        if raw.get("port_ops_impact") is False:  # not about ships, cargo or terminals: drop
+            continue
         code = str(item.get("place_code", "")).upper()
         if code not in allowed:
             raise ValueError(f"events[{i}].place_code {code!r} is not one of the listed codes")
@@ -201,11 +213,28 @@ def parse_events(text: str, source_url: str, allowed: set[str] | None = None) ->
     return events
 
 
+def published_date(value: str | None) -> date | None:
+    """Tavily gives RFC 2822 or ISO dates; None if missing or unreadable."""
+    if not value:
+        return None
+    try:
+        return parsedate_to_datetime(value).date()
+    except (TypeError, ValueError, IndexError):
+        pass
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+    except ValueError:
+        return None
+
+
 class EventExtractor:
-    def __init__(self, client: TokenFactory, today: date | None = None, max_attempts: int = 3):
+    def __init__(self, client: TokenFactory, today: date | None = None, max_attempts: int = 3,
+                 max_age_days: int = 14):
         self.client = client
         self.today = today or date.today()
         self.max_attempts = max_attempts
+        self.max_age_days = max_age_days  # skip articles, and events, older than this
+        self.skipped_old = 0
         self.schema = event_schema()
         self.retries = 0  # extra attempts caused by bad replies
 
@@ -255,8 +284,18 @@ class EventExtractor:
             if sig.url in seen_urls:  # same article found for two places: read it once
                 continue
             seen_urls.add(sig.url)
+            cutoff = self.today - timedelta(days=self.max_age_days)
+            pub = published_date(sig.published)
+            if pub is not None and pub < cutoff:  # old article: no model call
+                self.skipped_old += 1
+                continue
             try:
-                events.extend(self.from_signal(sig))
+                for ev in self.from_signal(sig):
+                    last = (ev.end or ev.start).date()
+                    if last < cutoff:  # the event itself is old news
+                        self.skipped_old += 1
+                        continue
+                    events.append(ev)
             except (ExtractionError, TokenFactoryError) as e:
                 errors.append(f"{sig.place_code} {sig.url}: {e}")
                 if isinstance(e, TokenFactoryError) and e.status in (401, 403):

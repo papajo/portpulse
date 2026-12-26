@@ -107,66 +107,92 @@ def reroute(shipment: Shipment, score: RiskScore, events: list[Event]) -> Sugges
     )
 
 
-def _for_hit(hit: RiskHit) -> Suggestion:
-    urls = list(hit.source_urls)
-    what = f"{hit.event_type.value} at {hit.place_name}"
+def _what(hits: list[RiskHit]) -> str:
+    kinds = list(dict.fromkeys(h.event_type.value for h in hits))
+    joined = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " and " + kinds[-1]
+    return f"{joined} at {hits[0].place_name}"
+
+
+def _for_hits(hits: list[RiskHit], now: datetime) -> Suggestion:
+    """One fix for all hits at the same place and route role (strongest first)."""
+    hit = hits[0]
+    urls = list(dict.fromkeys(u for h in hits for u in h.source_urls))
+    what = _what(hits)
+    verb = "is" if len({h.event_type for h in hits}) == 1 else "are"
     if hit.value < MONITOR_MAX_HIT:
+        ws = _utc(hit.window_start)
+        when = "today" if ws <= now else f"before {ws:%b %d}"
         return Suggestion(
             kind=SuggestionKind.MONITOR, title=f"Watch {what}",
-            detail=f"Small effect on this shipment for now (hit {hit.value:.2f}). Re-check before "
-                   f"{hit.window_start:%b %d}.",
+            detail=f"Small effect on this shipment for now (hit {hit.value:.2f}). Re-check {when}.",
             place_codes=[hit.place_code], source_urls=urls,
         )
     if hit.role == LegRole.ORIGIN:
-        ev_start = _utc(hit.event_start)
-        if ev_start > _utc(hit.window_start):
-            gate_by = ev_start - EARLY_GATE_IN_LEAD
+        ev_start = min(_utc(h.event_start) for h in hits)
+        gate_by = ev_start - EARLY_GATE_IN_LEAD
+        if ev_start > _utc(hit.window_start) and gate_by > now:
             return Suggestion(
                 kind=SuggestionKind.EARLY_GATE_IN, title=f"Gate in early at {hit.place_name}",
                 detail=f"{_cap(what)} starts {ev_start:%b %d %H:%M} UTC. Get the cargo to the terminal "
                        f"by {gate_by:%b %d %H:%M} UTC so it can load before it.",
                 place_codes=[hit.place_code], source_urls=urls,
             )
-        days = estimate_delay_days(hit)
+        days = max(estimate_delay_days(h) for h in hits)
         return Suggestion(
             kind=SuggestionKind.BUFFER, title=f"Expect a late departure from {hit.place_name}",
-            detail=f"{_cap(what)} is already on when the cargo arrives. Plan about {days:g} extra "
+            detail=f"{_cap(what)} {verb} on around the cargo's time at the terminal. Plan about {days:g} extra "
                    f"day(s) before sailing and tell the consignee.",
             place_codes=[hit.place_code], extra_days=days, source_urls=urls,
         )
-    days = estimate_delay_days(hit)
+    days = max(estimate_delay_days(h) for h in hits)
     who = "the consignee and book trucks/rail for the later date" if hit.role == LegRole.DESTINATION \
         else "the consignee"
+    near = any(h.time_factor >= MIN_OVERLAP_FACTOR for h in hits)
     return Suggestion(
         kind=SuggestionKind.BUFFER, title=f"Add {days:g} day(s) of buffer for {hit.place_name}",
-        detail=f"{_cap(what)} {'overlaps' if hit.time_factor >= MIN_OVERLAP_FACTOR else 'falls close to'} the ship's {hit.role.value} window "
+        detail=f"{_cap(what)} {'overlaps' if near else 'falls close to'} the ship's {hit.role.value} window "
                f"{hit.window_start:%b %d}-{hit.window_end:%b %d}. Plan about {days:g} extra day(s) and tell {who}.",
         place_codes=[hit.place_code], extra_days=days, source_urls=urls,
     )
 
 
-def suggest(shipment: Shipment, score: RiskScore, events: list[Event]) -> list[Suggestion]:
-    """Rule-based fixes, most useful first. Empty when there is no risk."""
+def suggest(shipment: Shipment, score: RiskScore, events: list[Event],
+            now: datetime | None = None) -> list[Suggestion]:
+    """Rule-based fixes, most useful first. Empty when there is no risk.
+
+    Hits at the same place and route role become one fix (e.g. congestion and weather at Shanghai).
+    Dates already past (gate-in times, re-check dates) are not suggested.
+    """
     if not score.hits:
         return []
+    now = _utc(now) if now else datetime.now(timezone.utc)
     out: list[Suggestion] = []
     rr = reroute(shipment, score, events)
     covered = set(rr.place_codes) if rr else set()
     if rr:
         out.append(rr)
+    groups: dict[tuple, list[RiskHit]] = {}
     for hit in score.hits:  # already strongest first
         if hit.place_code in covered:
             continue
-        out.append(_for_hit(hit))
+        groups.setdefault((hit.place_code, hit.role), []).append(hit)
+    for hits in groups.values():
+        strong = [h for h in hits if h.value >= MONITOR_MAX_HIT]
+        weak = [h for h in hits if h.value < MONITOR_MAX_HIT]
+        if strong:
+            out.append(_for_hits(strong, now))
+        if weak and not strong:
+            out.append(_for_hits(weak, now))
     order = {SuggestionKind.REROUTE: 0, SuggestionKind.EARLY_GATE_IN: 1, SuggestionKind.BUFFER: 2,
              SuggestionKind.MONITOR: 3}
     out.sort(key=lambda s: order[s.kind])  # stable: hit strength order kept inside a kind
     return out
 
 
-def plan(shipment: Shipment, score: RiskScore, events: list[Event]) -> MitigationPlan:
+def plan(shipment: Shipment, score: RiskScore, events: list[Event],
+         now: datetime | None = None) -> MitigationPlan:
     """Score + suggestions + a rules-written explanation (explain.py can swap in the model's)."""
-    sugg = suggest(shipment, score, events)
+    sugg = suggest(shipment, score, events, now)
     p = MitigationPlan(
         shipment_id=shipment.id, score=score.score, level=score.level, route=score.route,
         reasons=score.reasons, suggestions=sugg,

@@ -32,7 +32,7 @@ from .tokenfactory import DEFAULT_LOG, RESPONSE_FORMATS, CallLog, TokenFactory, 
 from .risk import score_all
 from .routes import NoRouteError, expand
 from .store import DEFAULT_DB, Store, load_events_jsonl
-from .shipments import load_csv
+from .shipments import load_csv, shift_to_today
 
 
 def load_dotenv(path: str | Path = ".env") -> None:
@@ -215,12 +215,15 @@ def _live_events(args, shipments) -> list:
     client = _client(args)
     try:
         signals = collect_signals(legs, news)
-        events, errors = EventExtractor(client).from_signals(signals)
+        ex = EventExtractor(client)
+        events, errors = ex.from_signals(signals)
     finally:
         cache.close()
     for err in errors:
         print(f"  ! {err}", file=sys.stderr)
     Store(args.db).put_events(events)
+    if ex.skipped_old:
+        print(f"skipped {ex.skipped_old} old article(s)/event(s)")
     print(f"live: {len(events)} event(s) from {sum(len(v) for v in signals.values())} article(s), "
           f"{news.calls} Tavily + {client.calls} Token Factory call(s)")
     return events
@@ -247,9 +250,14 @@ def cmd_run(args) -> int:
     load_dotenv()
     try:
         shipments = load_csv(args.csv)
+        if args.shift_to_today:
+            shipments = shift_to_today(shipments)
+            print(f"dates shifted: first departure {min(s.departure for s in shipments):%b %d}")
         if args.events:
             events = load_events_jsonl(args.events)
         elif args.live:
+            if args.fresh:
+                print(f"cleared {Store(args.db).clear_events()} saved event(s)")
             events = _live_events(args, shipments)
         else:
             events = Store(args.db).events()
@@ -345,6 +353,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("csv")
     r.add_argument("--events", default=None, help="events JSONL file (default: events saved by `extract`)")
     r.add_argument("--live", action="store_true", help="fetch news and extract events now (needs both keys)")
+    r.add_argument("--fresh", action="store_true", help="with --live: forget saved events first (no Tavily cost; cached)")
+    r.add_argument("--shift-to-today", action="store_true",
+                   help="move all shipment dates so the first ship sails tomorrow (demo with live news)")
     r.add_argument("--no-llm", action="store_true", help="rules text only, no Token Factory call")
     r.add_argument("--min-score", type=int, default=1, help="only shipments with this score or more")
     r.add_argument("--json", default=None, help="also write the plans to this JSON file")

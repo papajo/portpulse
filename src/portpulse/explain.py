@@ -21,7 +21,8 @@ SYSTEM = (
     "You explain shipping risk to a logistics planner in plain, simple English. "
     "Use ONLY the facts in the JSON you are given. Do not add numbers, dates, places or links that are "
     "not in it. Write 2 or 3 short sentences: why the shipment is at risk, then the best fix and what it "
-    "costs (days). Plain text only, no lists, no markdown, no URLs."
+    "costs (days). If a fix has no extra_days, or extra_days is 0, do not mention days for it. "
+    "Plain text only, no lists, no markdown, no URLs."
 )
 
 
@@ -55,7 +56,7 @@ def facts(p: MitigationPlan) -> dict:
         "reasons": p.reasons,
         "suggested_fixes": [
             {k: v for k, v in {
-                "kind": s.kind.value, "title": s.title, "detail": s.detail, "extra_days": s.extra_days,
+                "kind": s.kind.value, "title": s.title, "detail": s.detail, "extra_days": s.extra_days or None,
                 "risk_after": s.new_score,
             }.items() if v is not None}
             for s in p.suggestions
