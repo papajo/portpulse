@@ -90,6 +90,7 @@ class TokenFactory:
         response_format: str = "schema",
         max_http_retries: int = 2,
         sleep: Callable[[float], None] = time.sleep,
+        thinking: bool | None = None,
     ):
         self.api_key = api_key if api_key is not None else os.environ.get("NEBIUS_API_KEY", "")
         self.model = model or os.environ.get("PORTPULSE_MODEL") or DEFAULT_MODEL
@@ -101,6 +102,8 @@ class TokenFactory:
         self.response_format = response_format
         self.max_http_retries = max_http_retries
         self.sleep = sleep
+        # Nemotron thinks out loud by default; the reasoning eats max_tokens and cuts the JSON off.
+        self.thinking = thinking if thinking is not None else os.environ.get("PORTPULSE_THINKING", "") == "1"
         self.calls = 0  # live calls attempted
 
     @property
@@ -119,6 +122,8 @@ class TokenFactory:
     def request_body(self, messages: list[dict], schema: dict | None = None, name: str = "output",
                      temperature: float = 0.0, max_tokens: int = 1500) -> dict:
         body = {"model": self.model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        if not self.thinking:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         fmt = self._format(schema, name)
         if fmt:
             body["response_format"] = fmt
@@ -159,6 +164,10 @@ class TokenFactory:
                 if e.code in (400, 422) and body.get("response_format", {}).get("type") == "json_schema":
                     body["response_format"] = {"type": "json_object"}
                     continue
+                # A deployment may reject chat_template_kwargs: drop it once and retry.
+                if e.code in (400, 422) and "chat_template_kwargs" in body:
+                    body.pop("chat_template_kwargs")
+                    continue
                 raise TokenFactoryError(f"Token Factory returned HTTP {e.code}", status=e.code) from e
             except urllib.error.URLError as e:
                 rec.update(status="network_error", error=str(e.reason)[:200], latency_ms=_ms(t0))
@@ -177,6 +186,7 @@ class TokenFactory:
                 prompt_tokens=usage.get("prompt_tokens"),
                 completion_tokens=usage.get("completion_tokens"),
                 total_tokens=usage.get("total_tokens"),
+                reasoning_tokens=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
             )
             if msg.get("refusal"):
                 rec["status"] = "refusal"
