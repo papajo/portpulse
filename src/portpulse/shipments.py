@@ -34,8 +34,11 @@ def load_csv(path: str | Path) -> list[Shipment]:
         return out
 
 
-def shift_to_today(shipments: list[Shipment], today: date | None = None, lead_days: int = 1) -> list[Shipment]:
+def shift_to_today(shipments: list[Shipment], today: date | None = None, lead_days: int = -6) -> list[Shipment]:
     """Move all dates by the same amount so the first ship sails lead_days from today.
+
+    Default -6: the first ship left 6 days ago, so the fleet is at sea or loading now and
+    this week's news overlaps their port windows.
 
     For demos with live news: the sample file keeps fixed dates, this lines them up with now.
     Voyage lengths and the gaps between shipments stay the same.

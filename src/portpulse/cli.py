@@ -355,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--live", action="store_true", help="fetch news and extract events now (needs both keys)")
     r.add_argument("--fresh", action="store_true", help="with --live: forget saved events first (no Tavily cost; cached)")
     r.add_argument("--shift-to-today", action="store_true",
-                   help="move all shipment dates so the first ship sails tomorrow (demo with live news)")
+                   help="move all shipment dates so the first ship left 6 days ago (demo with live news)")
     r.add_argument("--no-llm", action="store_true", help="rules text only, no Token Factory call")
     r.add_argument("--min-score", type=int, default=1, help="only shipments with this score or more")
     r.add_argument("--json", default=None, help="also write the plans to this JSON file")

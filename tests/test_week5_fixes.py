@@ -85,6 +85,6 @@ def test_shift_to_today_keeps_gaps():
     a = Shipment(id="A", origin="CNSHA", destination="NLRTM", departure=DEP, eta=DEP + 34 * D)
     b = Shipment(id="B", origin="KRPUS", destination="USLAX", departure=DEP + 3 * D, eta=DEP + 16 * D)
     out = shift_to_today([a, b], today=date(2026, 12, 26))
-    assert out[0].departure == datetime(2026, 12, 27, tzinfo=timezone.utc)
+    assert out[0].departure == datetime(2026, 12, 20, tzinfo=timezone.utc)
     assert out[1].departure - out[0].departure == 3 * D
     assert out[0].eta - out[0].departure == 34 * D
